@@ -1,0 +1,354 @@
+openapi: 3.0.3
+info:
+  title: Hamburg Rails API
+  description: A REST service for computing routes and distances on a directed, weighted graph of towns.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /openapi.json:
+    get:
+      summary: Get OpenAPI specification
+      operationId: getOpenAPI
+      responses:
+        '200':
+          description: The OpenAPI specification
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /graph:
+    get:
+      summary: Get current graph
+      description: Returns the current edge list and node count.
+      operationId: getGraph
+      responses:
+        '200':
+          description: Current graph data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  edges:
+                    type: string
+                    description: "Comma-separated list of edges (e.g., 'AB5, BC4')"
+                    example: "AB5, BC4, CD8, DC8, DE6, AD5, CE2, EB3, AE7"
+                  nodeCount:
+                    type: integer
+                    example: 5
+
+  /admin/graph:
+    post:
+      summary: Update graph
+      description: Replaces the in-memory graph with a new edge list.
+      operationId: updateGraph
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+              example: "AB5, BC4, CD8, DC8, DE6, AD5, CE2, EB3, AE7"
+      responses:
+        '204':
+          description: Graph updated successfully
+        '400':
+          description: Invalid graph format or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /routes/distance:
+    post:
+      summary: Compute fixed route distance
+      description: Computes the distance of an explicit sequence of towns.
+      operationId: computeDistance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - path
+              properties:
+                path:
+                  $ref: '#/components/schemas/Path'
+      responses:
+        '200':
+          description: Distance computed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  distance:
+                    type: integer
+                    example: 9
+        '400':
+          description: Malformed JSON
+        '404':
+          description: No such route
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Semantic validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /routes/count-by-stops:
+    post:
+      summary: Count trips by stop constraints
+      description: Counts trips between two towns under stop constraints.
+      operationId: countByStops
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+                - to
+                - maxStops
+              properties:
+                from:
+                  $ref: '#/components/schemas/TownCode'
+                to:
+                  $ref: '#/components/schemas/TownCode'
+                maxStops:
+                  type: integer
+                  minimum: 0
+                  example: 3
+                minStops:
+                  type: integer
+                  default: 1
+                  minimum: 0
+                  example: 1
+      responses:
+        '200':
+          description: Trip count computed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    example: 2
+        '400':
+          description: Malformed JSON
+        '422':
+          description: Semantic validation error (e.g., negative stops)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /routes/count-by-distance:
+    post:
+      summary: Count trips by distance constraint
+      description: Counts trips between two towns with distance less than a maximum.
+      operationId: countByDistance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+                - to
+                - maxDistance
+              properties:
+                from:
+                  $ref: '#/components/schemas/TownCode'
+                to:
+                  $ref: '#/components/schemas/TownCode'
+                maxDistance:
+                  type: integer
+                  minimum: 1
+                  example: 30
+      responses:
+        '200':
+          description: Trip count computed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    example: 7
+        '400':
+          description: Malformed JSON
+        '422':
+          description: Semantic validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /routes/shortest:
+    get:
+      summary: Find shortest path
+      description: Returns the shortest path (and distance) between two towns.
+      operationId: shortestPath
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/TownCode'
+        - name: to
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/TownCode'
+      responses:
+        '200':
+          description: Shortest path found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  distance:
+                    type: integer
+                    example: 9
+                  path:
+                    $ref: '#/components/schemas/Path'
+        '404':
+          description: No path found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Invalid input parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /routes/search:
+    post:
+      summary: Route finder with filters
+      description: Composable search for routes with multiple constraints.
+      operationId: searchRoutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - from
+                - to
+              properties:
+                from:
+                  $ref: '#/components/schemas/TownCode'
+                to:
+                  $ref: '#/components/schemas/TownCode'
+                constraints:
+                  type: object
+                  properties:
+                    maxStops:
+                      type: integer
+                    maxDistance:
+                      type: integer
+                    distinctNodes:
+                      type: boolean
+                      default: false
+                limit:
+                  type: integer
+                  default: 10
+      responses:
+        '200':
+          description: List of matching routes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    distance:
+                      type: integer
+                    path:
+                      $ref: '#/components/schemas/Path'
+        '400':
+          description: Malformed JSON
+        '422':
+          description: Invalid constraints
+
+  /metrics:
+    get:
+      summary: Get service metrics
+      description: Returns basic text metrics for monitoring.
+      operationId: getMetrics
+      responses:
+        '200':
+          description: Metrics data
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: |
+                  requests_total 1024
+                  requests_duration_seconds_sum 256.78
+                  requests_duration_seconds_count 1024
+
+components:
+  schemas:
+    TownCode:
+      type: string
+      pattern: '^[A-Za-z]{1,16}$'
+      description: "Town identifier (1-16 alphabetic characters). Normalized to UPPER-CASE."
+      example: "A"
+
+    Path:
+      type: array
+      items:
+        $ref: '#/components/schemas/TownCode'
+      minItems: 2
+      example: [ "A", "B", "C" ]
+
+    Error:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          example: "NOT_FOUND"
+        message:
+          type: string
+          example: "NO SUCH ROUTE"
